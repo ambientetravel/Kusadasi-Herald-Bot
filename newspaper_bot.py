@@ -134,6 +134,27 @@ today_str = now.strftime("%Y-%m-%d")
 today_human_en = now.strftime("%A, %d %B %Y")
 
 
+# --- 3c. FEATURED STORY (optional long lead, injected from featured.json) ---
+# featured.json shape: {"morning": {entry}, "evening": {entry}} where each entry
+# is {"date","headline","source","url","body"}. Used ONLY when date == today and
+# the edition matches, so it never leaks into a later day's paper. Absent/stale
+# file -> no featured story, normal paper.
+def _load_featured(edition_key):
+    try:
+        with open("featured.json", encoding="utf-8") as _f:
+            _data = json.load(_f)
+    except Exception:
+        return None
+    e = _data.get(edition_key)
+    if not e or e.get("date") != today_str or not e.get("body"):
+        return None
+    return e
+
+todays_featured = _load_featured("morning" if is_morning else "evening")
+if todays_featured:
+    print(f"⭐ Featured story loaded: {str(todays_featured.get('headline',''))[:70]}")
+
+
 # --- 3b. MEMORIAL CALENDAR (recurring anniversaries — switch to mourning edition) ---
 # On these dates each year, the newspaper takes a memorial form: muted palette,
 # a banner above the masthead, a Khayyam quatrain, and the loved one's name.
@@ -1163,6 +1184,18 @@ NEWS_CONTEXT = NEWS_CONTEXT + "\n" + "\n".join(filter(None, [
     _picks_block("⭐ اخبار محلی امروز (کوشاداسی/سوکه/آیدین) — دقیقاً این ۳ خبر را بنویس (تازه، تکرار نکن)", todays_local),
 ]))
 print(f"📍 Local picks: {' | '.join(s['title'][:30] for s in todays_local) or 'none'}")
+
+if todays_featured:
+    NEWS_CONTEXT = (
+        "\n\n════════ خبر ویژهٔ امروز (مهم‌ترین مطلب این شماره) ════════\n"
+        + "منبع: " + str(todays_featured["source"]) + " — " + str(todays_featured["url"]) + "\n"
+        + "تیتر پیشنهادی: " + str(todays_featured["headline"]) + "\n"
+        + "متن کامل برای بازنویسی به فارسی (فقط از همین بنویس، چیزی اضافه نکن و چیزی را «اصلاح» نکن):\n"
+        + str(todays_featured["body"]) + "\n"
+        + "════════════════════════════════\n\n"
+        + NEWS_CONTEXT
+    )
+
 print(f"⚽ Iran sports: {' | '.join(s['title'][:35] for s in todays_sports) or 'none'}")
 print(f"⚽ Euro football: {(todays_eufootball[0]['title'][:45] if todays_eufootball else 'none')}")
 print(f"⚽ TR sports: {(todays_trsport[0]['title'][:45] if todays_trsport else 'none')}")
@@ -1307,6 +1340,19 @@ EVENING_SECTIONS = f"""**۱۰.** div.history-box — ۳ رویداد تاریخ�
 
 is_morning = (edition_en == "Morning")
 morning_or_evening_specific_sections = MORNING_SECTIONS if is_morning else EVENING_SECTIONS
+
+if todays_featured:
+    FEATURED_INSTRUCTION = (
+        "**۰ (فقط امروز) — گزارش ویژه، تیتر یک این شماره:**\n"
+        "   «خبر ویژهٔ امروز» که در ابتدای فهرست خبری آمده را به‌صورت یک گزارش **بلند و مفصّل** بنویسید: "
+        "یک section-header قرمز «گزارش ویژه»، سپس تیتر h2، سپس **۶ تا ۹ پاراگراف کامل** که بیشترِ جزئیات متن منبع را پوشش دهد "
+        "(مکان، شمار قربانیان، روایت‌های شاهدان و خانواده‌ها، وضعیت تحقیقات، و بافت رویداد). "
+        "این باید **بلندترین و نخستین** بخش خبری باشد، پیش از «گزارش جهانی». "
+        "لحن: موقّر، محترمانه و انسانی. در byline منبع واقعی (" + str(todays_featured["source"]) + ") و URL واقعی را بیاورید. "
+        "فقط از متن منبع بنویسید؛ چیزی اضافه نکنید و چیزی را «اصلاح» نکنید.\n\n"
+    )
+else:
+    FEATURED_INSTRUCTION = ""
 
 # World Cup section — appears between section 4 (sports) and section 5 (local).
 # Number of articles scales with tournament phase (see worldcup_article_count).
@@ -1598,7 +1644,7 @@ placeholder **بهتر از ساختن خبر است.** هرگز با ساختن
 **۹.** section-header blue «آب و هوا»
    div.box: weather-grid (۳ روز کوشاداسی) + city-weather (کوشاداسی، رم، بارسلونا). دما و وضعیت دقیق.
 
-{morning_or_evening_specific_sections}
+{FEATURED_INSTRUCTION}{morning_or_evening_specific_sections}
 
 **[N-2].** div.closing — پیام پایانی. {closing_tone}
 
