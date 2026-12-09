@@ -140,13 +140,29 @@ today_human_en = now.strftime("%A, %d %B %Y")
 # the edition matches, so it never leaks into a later day's paper. Absent/stale
 # file -> no featured story, normal paper.
 def _load_featured(edition_key):
-    try:
-        with open("featured.json", encoding="utf-8") as _f:
-            _data = json.load(_f)
-    except Exception:
+    import os as _os
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _cands = ["featured.json", _os.path.join(_here, "featured.json")]
+    _data = None
+    for _p in _cands:
+        try:
+            with open(_p, encoding="utf-8") as _f:
+                _data = json.load(_f)
+            print(f"ℹ featured.json loaded from {_p}")
+            break
+        except Exception as _ex:
+            print(f"ℹ featured.json open failed at {_p}: {type(_ex).__name__}: {_ex}")
+    if _data is None:
         return None
     e = _data.get(edition_key)
-    if not e or e.get("date") != today_str or not e.get("body"):
+    if not e:
+        print(f"ℹ featured: no '{edition_key}' key (keys={list(_data.keys())})")
+        return None
+    if e.get("date") != today_str:
+        print(f"ℹ featured: date {e.get('date')!r} != today {today_str!r}")
+        return None
+    if not e.get("body"):
+        print("ℹ featured: empty body")
         return None
     return e
 
