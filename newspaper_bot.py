@@ -130,6 +130,12 @@ if _force_ed in ("morning", "evening"):
     edition_en = "Morning" if is_morning else "Evening"
     edition_fa = "بامداد" if is_morning else "عصر"
     print(f"⏰ Edition forced to {edition_en} via FORCE_EDITION")
+elif _force_ed == "extra":
+    # One-off special edition. Its text comes ready-written from extra.json (3d).
+    is_morning = False
+    edition_en = "Extra"
+    edition_fa = "ویژه‌نامهٔ جنگ"
+    print("⏰ Edition forced to Extra via FORCE_EDITION")
 today_str = now.strftime("%Y-%m-%d")
 today_human_en = now.strftime("%A, %d %B %Y")
 
@@ -162,6 +168,65 @@ def _load_featured(edition_key):
 todays_featured = _load_featured("morning" if is_morning else "evening")
 if todays_featured:
     print(f"⭐ Featured story loaded: {str(todays_featured.get('headline',''))[:70]}")
+
+
+# --- 3d. EXTRA (special edition, text ready-written in extra.json) ---
+# Used only with FORCE_EDITION=extra and only when its date is today. The model
+# is not involved: Python lays out exactly what the file says, and the run stops
+# before saving or sending anything if the file fails a check.
+is_extra = (edition_en == "Extra")
+
+
+def load_extra():
+    import json as _json
+    _here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(_here, "extra.json"), encoding="utf-8") as _f:
+        _d = _json.load(_f)
+    if _d.get("date") != today_str:
+        raise ValueError(f"extra.json is dated {_d.get('date')}, today is {today_str}")
+    return _d
+
+
+def build_extra_html(ex):
+    e = lambda v: htmllib.escape(str(v), quote=True)
+    out = [
+        '<div class="masthead">',
+        f'<div class="top-line"><span>ویژه‌نامهٔ فوق‌العاده</span><span>★ {e(today_str)}</span></div>',
+        '<div class="masthead-block"><div class="roozname-label">روزنامه</div>'
+        '<div class="masthead-logo">کوشاداسی هرالد سان</div></div>',
+        '<div class="english-sub">— The Kusadasi Herald Sun · Extra —</div>',
+        f'<div class="date-strip"><span class="edition">{e(edition_fa)}</span>'
+        f'<span>{e(ex["date_shamsi"])}</span><span class="issue">{e(today_str)}</span></div>',
+        '</div>',
+        '<div class="teaser-bar"><strong>◂ در این ویژه‌نامه ◂</strong> '
+        + ' • '.join(e(t) for t in ex["teasers_fa"]) + '</div>',
+        f'<div class="section-header red">{e(ex["section_title_fa"])}</div>',
+        '<div class="article">' + ''.join(f'<p>{e(p)}</p>' for p in ex["intro_fa"]) + '</div>',
+    ]
+    for a in ex["articles"]:
+        out.append(
+            '<article class="article">'
+            f'<div class="article-kicker">{e(a["kicker_fa"])}</div>'
+            f'<h2 class="lead">{e(a["headline_fa"])}</h2>'
+            f'<h3 class="deck">{e(a["deck_fa"])}</h3>'
+            f'<div class="byline-row"><span class="name">به نقل از '
+            f'<a href="{e(a["url"])}" target="_blank" rel="noopener">{e(a["source"])}</a></span></div>'
+            + ''.join(f'<p>{e(p)}</p>' for p in a["paras_fa"]) + '</article>')
+    out.append('<div class="closing"><div class="closing-title">سخن پایانی</div>'
+               f'<div class="closing-text">{e(ex["closing_fa"])}</div></div>')
+    out.append(f'<div class="footer"><div class="colophon">کوشاداسی هرالد سان · {e(edition_fa)} · {e(today_str)}</div></div>')
+    page = "\n".join(out)
+
+    urls = [a["url"] for a in ex["articles"]]
+    if not urls or page.count("<article ") != len(urls) or len(set(urls)) != len(urls):
+        raise ValueError("article count or source links do not match extra.json")
+    if any(not u.startswith("https://") or f'href="{e(u)}"' not in page for u in urls):
+        raise ValueError("a source link is missing or not https")
+    if any(len(a["paras_fa"]) < 2 or not all(str(p).strip() for p in a["paras_fa"]) for a in ex["articles"]):
+        raise ValueError("an article is empty or too short")
+    if re.search(r"خلیج[\s\u200c]*(?:عرب|العرب)|arabian\s+gulf", page, re.I):
+        raise ValueError("wrong name used for the Persian Gulf")
+    return page
 
 
 # --- 3b. MEMORIAL CALENDAR (recurring anniversaries — switch to mourning edition) ---
@@ -1853,12 +1918,13 @@ def send_telegram(file_path, caption, chat_id):
 print(f"🚀 Generating {edition_en} edition for {today_str} via {MODEL}...")
 
 try:
-    raw = generate(PROMPT)
+    raw = None if is_extra else generate(PROMPT)
+    extra_inner = build_extra_html(load_extra()) if is_extra else None
 except Exception as e:
     print(f"🛑 Generation failed: {e}")
     sys.exit(1)
 
-inner = extract_inner(raw)
+inner = extra_inner if is_extra else extract_inner(raw)
 html = HTML_HEAD + inner + HTML_TAIL
 
 filename = f"kusadasi-herald-sun-{edition_en.lower()}-{today_str}.html"
