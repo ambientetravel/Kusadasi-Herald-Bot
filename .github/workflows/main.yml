@@ -10,6 +10,7 @@ on:
           - auto
           - morning
           - evening
+          - extra
 
 permissions:
   contents: write
